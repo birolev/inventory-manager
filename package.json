@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "netlify-cli": "^27.16.1",
-    "supabase": "^2.122.0"
+    "netlify-cli": "^27.20.1",
+    "supabase": "^3.4.0"
   }
 }
