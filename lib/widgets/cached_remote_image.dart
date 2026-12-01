@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import 'cached_remote_image_stub.dart'
@@ -116,5 +118,68 @@ class _CachedRemoteImageState extends State<CachedRemoteImage> {
         errorBuilder: _onImageError,
       );
     },
+  );
+}
+
+/// Opens a consistent, zoomable full-screen preview dialog for either a remote
+/// [imageUrl] or in-memory [bytes].
+Future<void> showFullScreenImageDialog(
+  BuildContext context, {
+  String? imageUrl,
+  Uint8List? bytes,
+}) {
+  assert(
+    (imageUrl != null && imageUrl.isNotEmpty) || bytes != null,
+    'Provide either a non-empty imageUrl or bytes.',
+  );
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          SizedBox(
+            width: MediaQuery.sizeOf(dialogContext).width * 0.9,
+            height: MediaQuery.sizeOf(dialogContext).height * 0.8,
+            child: ColoredBox(
+              color: Colors.black,
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4,
+                child: bytes != null
+                    ? Image.memory(bytes, fit: BoxFit.contain)
+                    : CachedRemoteImage(
+                        imageUrl!,
+                        fit: BoxFit.contain,
+                        cacheWidth: null,
+                        loadingBuilder: (context, child, progress) =>
+                            progress == null
+                            ? child
+                            : const Center(child: CircularProgressIndicator()),
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                size: 48,
+                                color: Colors.white54,
+                              ),
+                            ),
+                      ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 10,
+            right: 10,
+            child: IconButton.filledTonal(
+              tooltip: 'Bezárás',
+              onPressed: () => Navigator.pop(dialogContext),
+              icon: const Icon(Icons.close),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }

@@ -389,13 +389,6 @@ class _AccountScreenState extends State<AccountScreen> {
                               const SizedBox(height: 8),
                               SegmentedButton<ThemeMode>(
                                 showSelectedIcon: false,
-                                style: SegmentedButton.styleFrom(
-                                  backgroundColor: p.surface,
-                                  selectedBackgroundColor: p.accentSoft,
-                                  selectedForegroundColor: p.accent,
-                                  foregroundColor: p.inkMuted,
-                                  side: BorderSide(color: p.border),
-                                ),
                                 segments: const [
                                   ButtonSegment(
                                     value: ThemeMode.light,

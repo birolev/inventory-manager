@@ -153,6 +153,19 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
     _loadMonth();
   }
 
+  void _jumpToToday() {
+    final now = DateTime.now();
+    final sameMonth =
+        _displayedMonth.year == now.year && _displayedMonth.month == now.month;
+    setState(() {
+      _selectedDate = now;
+      _displayedMonth = DateTime(now.year, now.month);
+    });
+    if (!sameMonth) {
+      _loadMonth();
+    }
+  }
+
   List<Map<String, dynamic>> _salesOn(DateTime date) =>
       _filteredSales.where((sale) {
         final soldAt = DateTime.parse(sale['sold_at'].toString()).toLocal();
@@ -264,9 +277,14 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
               if (dialogContext.mounted) Navigator.pop(dialogContext);
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Napi napló a vágólapra másolva.'),
-                    backgroundColor: AppColors.olive,
+                  SnackBar(
+                    content: Text(
+                      'Napi napló a vágólapra másolva.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onTertiary,
+                      ),
+                    ),
+                    backgroundColor: context.palette.olive,
                   ),
                 );
               }
@@ -340,13 +358,6 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
                 children: [
                   SegmentedButton<SalesStoreFilter>(
                     showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      backgroundColor: context.palette.surface,
-                      selectedBackgroundColor: context.palette.accentSoft,
-                      selectedForegroundColor: context.palette.accent,
-                      foregroundColor: context.palette.inkMuted,
-                      side: BorderSide(color: context.palette.border),
-                    ),
                     segments: const [
                       ButtonSegment(
                         value: SalesStoreFilter.yoaron,
@@ -392,6 +403,7 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
                         summaryFor: _daySummary,
                         onPrevious: () => _changeMonth(-1),
                         onNext: () => _changeMonth(1),
+                        onToday: _jumpToToday,
                         onSelect: (date) =>
                             setState(() => _selectedDate = date),
                       );
@@ -476,9 +488,12 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
+                    Text(
                       'Az eltávolított tételek mentéskor visszakerülnek az eladatlan készletbe.',
-                      style: TextStyle(color: AppColors.inkMuted, fontSize: 13),
+                      style: TextStyle(
+                        color: context.palette.inkMuted,
+                        fontSize: 13,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     for (final item in editItems) ...[
@@ -656,7 +671,7 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
                       const SizedBox(height: 8),
                       Text(
                         validationError!,
-                        style: const TextStyle(color: AppColors.brick),
+                        style: TextStyle(color: context.palette.brick),
                       ),
                     ],
                   ],
@@ -718,7 +733,10 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
                     ],
                   });
                 },
-                style: FilledButton.styleFrom(backgroundColor: AppColors.olive),
+                style: FilledButton.styleFrom(
+                  backgroundColor: context.palette.olive,
+                  foregroundColor: Theme.of(context).colorScheme.onTertiary,
+                ),
                 child: const Text('Mentés'),
               ),
             ],
@@ -762,8 +780,11 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
       setState(() => _isSavingEdit = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Nem sikerült módosítani az eladást: $error'),
-          backgroundColor: AppColors.brick,
+          content: Text(
+            'Nem sikerült módosítani az eladást: $error',
+            style: TextStyle(color: Theme.of(context).colorScheme.onError),
+          ),
+          backgroundColor: context.palette.brick,
         ),
       );
     }
@@ -785,7 +806,10 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.brick),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.palette.brick,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             child: const Text('Törlés'),
           ),
         ],
@@ -808,8 +832,11 @@ class _SalesDashboardScreenState extends State<SalesDashboardScreen> {
       setState(() => _isSavingEdit = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Nem sikerült törölni az eladást: $error'),
-          backgroundColor: AppColors.brick,
+          content: Text(
+            'Nem sikerült törölni az eladást: $error',
+            style: TextStyle(color: Theme.of(context).colorScheme.onError),
+          ),
+          backgroundColor: context.palette.brick,
         ),
       );
     }
@@ -960,6 +987,7 @@ class _CalendarPanel extends StatelessWidget {
     required this.summaryFor,
     required this.onPrevious,
     required this.onNext,
+    required this.onToday,
     required this.onSelect,
   });
 
@@ -970,6 +998,7 @@ class _CalendarPanel extends StatelessWidget {
   final Map<String, dynamic> Function(DateTime) summaryFor;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
+  final VoidCallback onToday;
   final ValueChanged<DateTime> onSelect;
 
   String _compactRevenue(double value) {
@@ -987,6 +1016,12 @@ class _CalendarPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
     final offset = DateTime(month.year, month.month, 1).weekday - 1;
+
+    final now = DateTime.now();
+    final isViewingToday =
+        dateKey(selectedDate) == dateKey(now) &&
+        month.year == now.year &&
+        month.month == now.month;
 
     return Card(
       child: Padding(
@@ -1007,6 +1042,14 @@ class _CalendarPanel extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
+                if (!isViewingToday)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: onToday,
+                    child: const Text('Ma'),
+                  ),
                 IconButton(
                   tooltip: 'Következő hónap',
                   onPressed: onNext,
@@ -1024,10 +1067,10 @@ class _CalendarPanel extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Text(
                             day,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.inkMuted,
+                              color: context.palette.inkMuted,
                             ),
                           ),
                         ),
@@ -1062,7 +1105,8 @@ class _CalendarPanel extends StatelessWidget {
                     : saleCount > 0
                     ? p.accentSoft
                     : Colors.transparent;
-                final foreground = selected ? Colors.white : p.ink;
+                final onAccent = Theme.of(context).colorScheme.onSecondary;
+                final foreground = selected ? onAccent : p.ink;
 
                 return Material(
                   color: background,
@@ -1099,7 +1143,7 @@ class _CalendarPanel extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: selected
-                                    ? Colors.white.withValues(alpha: 0.92)
+                                    ? onAccent.withValues(alpha: 0.92)
                                     : p.accent,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
@@ -1186,12 +1230,12 @@ class _DailySalesPanel extends StatelessWidget {
             ),
             const Divider(height: 22),
             if (sales.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
                 child: Text(
                   'Ezen a napon nem volt rögzített eladás.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.inkMuted),
+                  style: TextStyle(color: context.palette.inkMuted),
                 ),
               )
             else
@@ -1261,14 +1305,14 @@ class _DailySalesPanel extends StatelessWidget {
                           ),
                           TextButton.icon(
                             onPressed: () => onDelete(sale),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.delete_outline,
                               size: 18,
-                              color: AppColors.brick,
+                              color: context.palette.brick,
                             ),
-                            label: const Text(
+                            label: Text(
                               'Törlés',
-                              style: TextStyle(color: AppColors.brick),
+                              style: TextStyle(color: context.palette.brick),
                             ),
                           ),
                         ],
@@ -1301,9 +1345,9 @@ class _DailySalesPanel extends StatelessWidget {
                     if ((sale['notes']?.toString() ?? '').trim().isNotEmpty)
                       ListTile(
                         dense: true,
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.notes,
-                          color: AppColors.inkMuted,
+                          color: context.palette.inkMuted,
                         ),
                         title: Text(sale['notes'].toString()),
                       ),
@@ -1366,46 +1410,7 @@ class _DailySalesPanel extends StatelessWidget {
   void _showSaleItemImage(BuildContext context, dynamic item) {
     final imageUrl = _saleItemImageUrl(item);
     if (imageUrl == null) return;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            ColoredBox(
-              color: AppColors.ink,
-              child: InteractiveViewer(
-                child: CachedRemoteImage(
-                  imageUrl,
-                  fit: BoxFit.contain,
-                  cacheWidth: null,
-                  errorBuilder: (context, error, stackTrace) => const SizedBox(
-                    width: 320,
-                    height: 320,
-                    child: Center(
-                      child: Icon(
-                        Icons.broken_image_outlined,
-                        size: 48,
-                        color: Colors.white54,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton.filledTonal(
-                onPressed: () => Navigator.pop(dialogContext),
-                icon: const Icon(Icons.close),
-                tooltip: 'Bezárás',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    showFullScreenImageDialog(context, imageUrl: imageUrl);
   }
 }
 
@@ -1422,7 +1427,7 @@ class _ErrorPanel extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline, size: 42, color: AppColors.brick),
+          Icon(Icons.error_outline, size: 42, color: context.palette.brick),
           const SizedBox(height: 12),
           const Text(
             'Nem sikerült betölteni az eladási naplót.',

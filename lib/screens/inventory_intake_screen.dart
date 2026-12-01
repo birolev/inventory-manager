@@ -11,22 +11,28 @@ import 'package:yoaron_app/models/batch_image_queue.dart';
 
 import '../services/inventory_search.dart';
 import '../theme/app_theme.dart';
+import '../widgets/cached_remote_image.dart';
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({
     super.key,
     this.onOpenAccount,
     this.onInventoryChanged,
+    this.initialQueue,
+    this.onUploadItem,
   });
 
   final VoidCallback? onOpenAccount;
   final VoidCallback? onInventoryChanged;
+  final BatchImageQueue? initialQueue;
+  final Future<void> Function(Map<String, dynamic> payload)? onUploadItem;
 
   @override
   State<InventoryScreen> createState() => _InventoryScreenState();
 }
 
 class _InventoryScreenState extends State<InventoryScreen> {
+  final _formKey = GlobalKey<FormState>();
   BatchImageQueue? _queue;
   final ImagePicker _picker = ImagePicker();
   final List<({dynamic id, Uint8List bytes, String mimeType})>
@@ -67,6 +73,18 @@ class _InventoryScreenState extends State<InventoryScreen> {
     SharedPreferences.getInstance().then((preferences) {
       preferences.setString(_lastUsedSizeKey, _lastUsedSize);
     });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialQueue;
+    if (initial != null && initial.hasNext) {
+      _queue = initial;
+      if (initial.current.isReady) {
+        _populateControllers(initial.current);
+      }
+    }
   }
 
   @override
@@ -270,15 +288,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Map<String, dynamic> _finalValuesForReview() => {
-    'name': _nameController.text,
-    'brand': _brandController.text,
-    'price': double.tryParse(_priceController.text) ?? 0.0,
+    'name': _nameController.text.trim(),
+    'brand': _brandController.text.trim(),
+    'price': InventorySearch.parsePrice(_priceController.text) ?? 0.0,
     'category': _selectedCategory,
     'gender': _selectedGender,
-    'color': _colorController.text,
-    'pattern': _patternController.text,
-    'size': _sizeController.text,
-    'condition': _conditionController.text,
+    'color': _colorController.text.trim(),
+    'pattern': _patternController.text.trim(),
+    'size': _sizeController.text.trim(),
+    'condition': _conditionController.text.trim(),
   };
 
   bool _auditValuesDiffer(String field, dynamic aiValue, dynamic finalValue) {
@@ -319,11 +337,47 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _finalUpload() async {
-    if (_queue == null) return;
+    if (_queue == null || _isUploading) return;
+    if (!(_formKey.currentState?.validate() ?? true)) return;
+    final parsedPrice = InventorySearch.parsePrice(_priceController.text);
+    if (parsedPrice == null || parsedPrice < 0) return;
+
     setState(() => _isUploading = true);
 
     try {
       final currentItem = _queue!.current;
+      final secondaryCategories =
+          (currentItem.aiResult?['secondary_categories'] as List? ?? [])
+              .whereType<String>()
+              .where(
+                (category) =>
+                    clothingCategories.contains(category) &&
+                    category != _selectedCategory,
+              )
+              .toSet()
+              .toList();
+
+      if (widget.onUploadItem != null) {
+        await widget.onUploadItem!({
+          'name': _nameController.text.trim(),
+          'brand': _brandController.text.trim(),
+          'price_est': parsedPrice,
+          'category': _selectedCategory,
+          'secondary_categories': secondaryCategories,
+          'gender': _selectedGender,
+          'location': _selectedLocation,
+          'color': _colorController.text.trim(),
+          'pattern': _patternController.text.trim(),
+          'size': _sizeController.text.trim(),
+          'condition': _conditionController.text.trim(),
+          'is_sold': false,
+        });
+        widget.onInventoryChanged?.call();
+        _showSnackBar('Termék sikeresen mentve a készletbe!');
+        _moveToNextItemInQueue();
+        return;
+      }
+
       final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
       final imageBytes = await currentItem.bytes;
 
@@ -376,20 +430,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
       final insertedItem = await Supabase.instance.client
           .from('inventory')
           .insert({
-            'name': _nameController.text,
-            'brand': _brandController.text,
-            'price_est': double.tryParse(_priceController.text) ?? 0.0,
+            'name': _nameController.text.trim(),
+            'brand': _brandController.text.trim(),
+            'price_est': parsedPrice,
             'category': _selectedCategory,
-            'secondary_categories':
-                (currentItem.aiResult?['secondary_categories'] as List? ?? [])
-                    .whereType<String>()
-                    .where(
-                      (category) =>
-                          clothingCategories.contains(category) &&
-                          category != _selectedCategory,
-                    )
-                    .toSet()
-                    .toList(),
+            'secondary_categories': secondaryCategories,
             'gender': _selectedGender,
             'location': _selectedLocation,
             'image_url': imageUrl,
@@ -399,10 +444,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
               'uploaded_by_email': uploaderEmail,
             if (uploaderName != null && uploaderName.isNotEmpty)
               'uploaded_by_name': uploaderName,
-            'color': _colorController.text,
-            'pattern': _patternController.text,
-            'size': _sizeController.text,
-            'condition': _conditionController.text,
+            'color': _colorController.text.trim(),
+            'pattern': _patternController.text.trim(),
+            'size': _sizeController.text.trim(),
+            'condition': _conditionController.text.trim(),
             'is_sold': false,
           })
           .select('id')
@@ -534,7 +579,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.brick),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.palette.brick,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             child: const Text('Megszakítás'),
           ),
         ],
@@ -548,49 +596,30 @@ class _InventoryScreenState extends State<InventoryScreen> {
       _nameController.clear();
       _brandController.clear();
       _priceController.clear();
+      _colorController.clear();
+      _patternController.clear();
+      _sizeController.clear();
+      _conditionController.clear();
+      _selectedCategory = defaultClothingCategory;
+      _selectedGender = defaultClothingGender;
     });
   }
 
   void _showFullPreview(Uint8List bytes) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            SizedBox(
-              width: MediaQuery.sizeOf(dialogContext).width * 0.9,
-              height: MediaQuery.sizeOf(dialogContext).height * 0.8,
-              child: ColoredBox(
-                color: AppColors.ink,
-                child: InteractiveViewer(
-                  minScale: 0.5,
-                  maxScale: 4,
-                  child: Image.memory(bytes, fit: BoxFit.contain),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: IconButton.filledTonal(
-                tooltip: 'Bezárás',
-                onPressed: () => Navigator.pop(dialogContext),
-                icon: const Icon(Icons.close),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    showFullScreenImageDialog(context, bytes: bytes);
   }
 
   void _showSnackBar(String message, {bool isError = false}) {
     if (!mounted) return;
+    final p = context.palette;
+    final cs = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.brick : AppColors.olive,
+        content: Text(
+          message,
+          style: TextStyle(color: isError ? cs.onError : cs.onTertiary),
+        ),
+        backgroundColor: isError ? p.brick : p.olive,
       ),
     );
   }
@@ -622,377 +651,469 @@ class _InventoryScreenState extends State<InventoryScreen> {
             ),
         ],
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (hasQueue) ...[
-                  Row(
-                    children: [
+      body: LayoutBuilder(
+        builder: (context, viewport) {
+          final wideLayout =
+              viewport.maxWidth >= 900 && hasQueue && _isEditing && !_isUploading;
+          final cs = Theme.of(context).colorScheme;
+
+          Widget buildPhotoPreview({required double height}) => Container(
+            key: const ValueKey('intake-photo-preview'),
+            height: height,
+            decoration: BoxDecoration(
+              color: p.surfaceMuted,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.border),
+            ),
+            child: currentItem != null
+                ? FutureBuilder<Uint8List>(
+                    future: currentItem.bytes,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            size: 54,
+                            color: p.inkMuted,
+                          ),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          child: CircularProgressIndicator(),
+                        );
+                      }
+                      return GestureDetector(
+                        onTap: () => _showFullPreview(snapshot.data!),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(13),
+                              child: Image.memory(
+                                snapshot.data!,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            const Positioned(
+                              right: 10,
+                              bottom: 10,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.all(
+                                    Radius.circular(8),
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.all(6),
+                                  child: Icon(
+                                    Icons.zoom_in,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  )
+                : const SizedBox.shrink(),
+          );
+
+          Widget buildReviewFormCard() => Card(
+            key: const ValueKey('intake-form-card'),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Adatok ellenőrzése',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (currentItem?.failedAfterRetries == true) ...[
+                      const SizedBox(height: 12),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
+                        key: const ValueKey('intake-ai-failed-banner'),
+                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: p.accentSoft,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${_queue!.currentNumber} / ${_queue!.total} termék',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: p.accent,
+                          color: p.ochreSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: p.ochre.withValues(alpha: 0.45),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'AI előkészítve: $readyCount / ${_queue!.total}',
-                          style: Theme.of(context).textTheme.bodySmall,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 20,
+                              color: p.ochre,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Az AI elemzés nem sikerült — kérjük, töltsd ki kézzel a termék adatait.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: p.ink,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: _queue!.currentNumber / _queue!.total,
-                      backgroundColor: p.border,
-                      color: p.accent,
-                      minHeight: 6,
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Termék neve',
+                        prefixIcon: Icon(Icons.label_outline),
+                      ),
+                      validator: (value) => value == null || value.trim().isEmpty
+                          ? 'Add meg a termék nevét'
+                          : null,
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                if (!hasQueue && !_isUploading)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: Container(
-                              width: 60,
-                              height: 60,
-                              decoration: BoxDecoration(
-                                color: p.accentSoft,
-                                borderRadius: BorderRadius.circular(16),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _brandController,
+                      decoration: const InputDecoration(
+                        labelText: 'Márka',
+                        prefixIcon: Icon(Icons.sell_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _priceController,
+                            decoration: const InputDecoration(
+                              labelText: 'Ár',
+                              suffixText: 'Ft',
+                              prefixIcon: Icon(Icons.payments_outlined),
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            validator: (value) {
+                              final parsed = InventorySearch.parsePrice(value);
+                              if (parsed == null || parsed < 0) {
+                                return 'Adj meg érvényes árat';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _sizeController,
+                            onChanged: _rememberSize,
+                            decoration: const InputDecoration(
+                              labelText: 'Méret',
+                              prefixIcon: Icon(Icons.straighten),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('intake-cat-$_selectedCategory'),
+                      initialValue: _selectedCategory,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Kategória',
+                        prefixIcon: Icon(Icons.category_outlined),
+                      ),
+                      items: clothingCategories
+                          .map(
+                            (category) => DropdownMenuItem(
+                              value: category,
+                              child: Text(
+                                category,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              child: Icon(
-                                Icons.add_a_photo_outlined,
-                                size: 30,
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) =>
+                          setState(() => _selectedCategory = val),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('intake-gen-$_selectedGender'),
+                            initialValue: _selectedGender,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Nem',
+                              prefixIcon: Icon(Icons.people_outline),
+                            ),
+                            items: genderOptions
+                                .map(
+                                  (gender) => DropdownMenuItem(
+                                    value: gender,
+                                    child: Text(
+                                      gender,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setState(() => _selectedGender = value);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('intake-loc-$_selectedLocation'),
+                            initialValue: _selectedLocation,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Üzlet',
+                              prefixIcon: Icon(Icons.storefront_outlined),
+                            ),
+                            items: _locations
+                                .map(
+                                  (location) => DropdownMenuItem(
+                                    value: location,
+                                    child: Text(
+                                      location,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setState(() => _selectedLocation = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _colorController,
+                            decoration: const InputDecoration(
+                              labelText: 'Szín',
+                              prefixIcon: Icon(Icons.palette_outlined),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _patternController,
+                            decoration: const InputDecoration(
+                              labelText: 'Minta',
+                              prefixIcon: Icon(Icons.texture),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _conditionController,
+                      decoration: const InputDecoration(
+                        labelText: 'Állapot',
+                        prefixIcon: Icon(Icons.star_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: _finalUpload,
+                      icon: const Icon(Icons.cloud_upload_outlined),
+                      label: const Text('Mentés a készletbe'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.all(16),
+                        backgroundColor: p.olive,
+                        foregroundColor: cs.onTertiary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: _discardCurrentItem,
+                      child: Text(
+                        'Tétel elvetése',
+                        style: TextStyle(color: p.brick),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          return Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: wideLayout ? 1080 : 680,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (hasQueue) ...[
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.accentSoft,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${_queue!.currentNumber} / ${_queue!.total} termék',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
                                 color: p.accent,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Új ruhák felvétele',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.headlineSmall,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Válassz ki egy vagy több fotót — az AI a háttérben automatikusan kitölti a termék adatait.',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 22),
-                          FilledButton.icon(
-                            onPressed: _pickGalleryImages,
-                            icon: const Icon(Icons.photo_library_outlined),
-                            label: const Text('Fotók kiválasztása galériából'),
-                          ),
-                          const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            onPressed: _pickSingleImageCamera,
-                            icon: const Icon(Icons.camera_alt_outlined),
-                            label: const Text('Fotózás kamerával'),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'AI előkészítve: $readyCount / ${_queue!.total}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  )
-                else ...[
-                  Container(
-                    height: 280,
-                    decoration: BoxDecoration(
-                      color: p.surfaceMuted,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: currentItem != null
-                        ? FutureBuilder<Uint8List>(
-                            future: currentItem.bytes,
-                            builder: (context, snapshot) {
-                              if (snapshot.hasError) {
-                                return Center(
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: _queue!.currentNumber / _queue!.total,
+                          backgroundColor: p.border,
+                          color: p.accent,
+                          minHeight: 6,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    if (!hasQueue && !_isUploading)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 60,
+                                  height: 60,
+                                  decoration: BoxDecoration(
+                                    color: p.accentSoft,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
                                   child: Icon(
-                                    Icons.broken_image_outlined,
-                                    size: 54,
-                                    color: p.inkMuted,
+                                    Icons.add_a_photo_outlined,
+                                    size: 30,
+                                    color: p.accent,
                                   ),
-                                );
-                              }
-                              if (!snapshot.hasData) {
-                                return const Center(
-                                  child: CircularProgressIndicator(),
-                                );
-                              }
-                              return GestureDetector(
-                                onTap: () => _showFullPreview(snapshot.data!),
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(13),
-                                      child: Image.memory(
-                                        snapshot.data!,
-                                        fit: BoxFit.cover,
-                                      ),
-                                    ),
-                                    const Positioned(
-                                      right: 10,
-                                      bottom: 10,
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: Colors.black54,
-                                          borderRadius: BorderRadius.all(
-                                            Radius.circular(8),
-                                          ),
-                                        ),
-                                        child: Padding(
-                                          padding: EdgeInsets.all(6),
-                                          child: Icon(
-                                            Icons.zoom_in,
-                                            size: 18,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
                                 ),
-                              );
-                            },
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  const SizedBox(height: 18),
-                ],
-                if (_isUploading ||
-                    (currentItem != null && currentItem.isAnalyzing))
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Új ruhák felvétele',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.headlineSmall,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Válassz ki egy vagy több fotót — az AI a háttérben automatikusan kitölti a termék adatait.',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 22),
+                              FilledButton.icon(
+                                onPressed: _pickGalleryImages,
+                                icon: const Icon(Icons.photo_library_outlined),
+                                label: const Text(
+                                  'Fotók kiválasztása galériából',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _pickSingleImageCamera,
+                                icon: const Icon(Icons.camera_alt_outlined),
+                                label: const Text('Fotózás kamerával'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else if (wideLayout)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 12),
-                          Text(
-                            _isUploading
-                                ? 'Feltöltés a készletbe…'
-                                : 'Az AI elemzi a ruhát…',
-                            style: Theme.of(context).textTheme.titleSmall,
+                          Expanded(
+                            flex: 5,
+                            child: buildPhotoPreview(height: 460),
                           ),
+                          const SizedBox(width: 20),
+                          Expanded(flex: 7, child: buildReviewFormCard()),
                         ],
-                      ),
-                    ),
-                  ),
-                if (hasQueue && _isEditing && !_isUploading)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Adatok ellenőrzése',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 14),
-                          TextField(
-                            controller: _nameController,
-                            decoration: const InputDecoration(
-                              labelText: 'Termék neve',
-                              prefixIcon: Icon(Icons.label_outline),
+                      )
+                    else ...[
+                      buildPhotoPreview(height: 280),
+                      const SizedBox(height: 18),
+                      if (_isUploading ||
+                          (currentItem != null && currentItem.isAnalyzing))
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              children: [
+                                const CircularProgressIndicator(),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _isUploading
+                                      ? 'Feltöltés a készletbe…'
+                                      : 'Az AI elemzi a ruhát…',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _brandController,
-                            decoration: const InputDecoration(
-                              labelText: 'Márka',
-                              prefixIcon: Icon(Icons.sell_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _priceController,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Ár',
-                                    suffixText: 'Ft',
-                                    prefixIcon: Icon(Icons.payments_outlined),
-                                  ),
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _sizeController,
-                                  onChanged: _rememberSize,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Méret',
-                                    prefixIcon: Icon(Icons.straighten),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('intake-cat-$_selectedCategory'),
-                            initialValue: _selectedCategory,
-                            decoration: const InputDecoration(
-                              labelText: 'Kategória',
-                              prefixIcon: Icon(Icons.category_outlined),
-                            ),
-                            items: clothingCategories
-                                .map(
-                                  (category) => DropdownMenuItem(
-                                    value: category,
-                                    child: Text(category),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setState(() => _selectedCategory = val),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  key: ValueKey('intake-gen-$_selectedGender'),
-                                  initialValue: _selectedGender,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Nem',
-                                    prefixIcon: Icon(Icons.people_outline),
-                                  ),
-                                  items: genderOptions
-                                      .map(
-                                        (gender) => DropdownMenuItem(
-                                          value: gender,
-                                          child: Text(gender),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: (value) {
-                                    if (value != null) {
-                                      setState(() => _selectedGender = value);
-                                    }
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  key: ValueKey(
-                                    'intake-loc-$_selectedLocation',
-                                  ),
-                                  initialValue: _selectedLocation,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Üzlet',
-                                    prefixIcon: Icon(Icons.storefront_outlined),
-                                  ),
-                                  items: _locations
-                                      .map(
-                                        (location) => DropdownMenuItem(
-                                          value: location,
-                                          child: Text(location),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: (value) {
-                                    if (value != null) {
-                                      setState(() => _selectedLocation = value);
-                                    }
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _colorController,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Szín',
-                                    prefixIcon: Icon(Icons.palette_outlined),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _patternController,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Minta',
-                                    prefixIcon: Icon(Icons.texture),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _conditionController,
-                            decoration: const InputDecoration(
-                              labelText: 'Állapot',
-                              prefixIcon: Icon(Icons.star_outline),
-                            ),
-                          ),
-                          const SizedBox(height: 22),
-                          FilledButton.icon(
-                            onPressed: _finalUpload,
-                            icon: const Icon(Icons.cloud_upload_outlined),
-                            label: const Text('Mentés a készletbe'),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.all(16),
-                              backgroundColor: AppColors.olive,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextButton(
-                            onPressed: _discardCurrentItem,
-                            child: const Text(
-                              'Tétel elvetése',
-                              style: TextStyle(color: AppColors.brick),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
+                        ),
+                      if (hasQueue && _isEditing && !_isUploading)
+                        buildReviewFormCard(),
+                    ],
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

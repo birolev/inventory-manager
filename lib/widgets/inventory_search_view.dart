@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -49,7 +50,9 @@ class _InventorySearchViewState extends State<InventorySearchView> {
   late bool _filtersExpanded = widget.initiallyExpanded;
   bool _imageExpanded = true;
   int _syncedRevision = -1;
+  Timer? _searchDebounce;
 
+  final TextEditingController _textController = TextEditingController();
   final TextEditingController _sizeController = TextEditingController();
   final TextEditingController _colorController = TextEditingController();
   final TextEditingController _patternController = TextEditingController();
@@ -77,7 +80,9 @@ class _InventorySearchViewState extends State<InventorySearchView> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     widget.controller.removeListener(_onControllerChanged);
+    _textController.dispose();
     _sizeController.dispose();
     _colorController.dispose();
     _patternController.dispose();
@@ -95,13 +100,47 @@ class _InventorySearchViewState extends State<InventorySearchView> {
   void _syncControllersFromState({bool force = false}) {
     final c = widget.controller;
     if (!force && _syncedRevision == c.filterRevision) return;
+    _searchDebounce?.cancel();
     _syncedRevision = c.filterRevision;
+    _setTextIfDifferent(_textController, c.textFilter);
     _setTextIfDifferent(_sizeController, c.sizeFilter);
     _setTextIfDifferent(_colorController, c.colorFilter);
     _setTextIfDifferent(_patternController, c.patternFilter);
     _setTextIfDifferent(_nameController, c.nameFilter);
     _setTextIfDifferent(_brandController, c.brandFilter);
     _setTextIfDifferent(_conditionController, c.conditionFilter);
+  }
+
+  void _onQuickSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    setState(() {});
+    final controller = widget.controller;
+    if (value.trim().isEmpty) {
+      if (controller.textFilter.trim().isNotEmpty) {
+        controller.setTextFilter('');
+        controller.applyFiltersAndSearch();
+      }
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      controller.setTextFilter(_textController.text);
+      controller.applyFiltersAndSearch();
+    });
+  }
+
+  void _submitQuickSearch() {
+    _searchDebounce?.cancel();
+    widget.controller.setTextFilter(_textController.text);
+    widget.controller.applyFiltersAndSearch();
+  }
+
+  void _clearQuickSearch() {
+    _searchDebounce?.cancel();
+    _textController.clear();
+    setState(() {});
+    widget.controller.setTextFilter('');
+    widget.controller.applyFiltersAndSearch();
   }
 
   void _setTextIfDifferent(TextEditingController controller, String text) {
@@ -144,57 +183,122 @@ class _InventorySearchViewState extends State<InventorySearchView> {
     return TextField(
       controller: textController,
       textInputAction: TextInputAction.search,
-      onChanged: onChanged,
+      onChanged: (value) {
+        onChanged(value);
+        setState(() {});
+      },
       onSubmitted: (_) => controller.applyFiltersAndSearch(),
       decoration: InputDecoration(
         labelText: label,
         hintText: hintText,
         prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 20),
         isDense: true,
-        suffixIcon: IconButton(
-          tooltip: '$label szűrés alkalmazása',
-          icon: const Icon(Icons.search, size: 20),
-          onPressed: controller.isLoading
-              ? null
-              : controller.applyFiltersAndSearch,
-        ),
+        suffixIcon: textController.text.isNotEmpty
+            ? IconButton(
+                tooltip: '$label törlése',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: controller.isLoading
+                    ? null
+                    : () {
+                        textController.clear();
+                        onChanged('');
+                        setState(() {});
+                        controller.applyFiltersAndSearch();
+                      },
+              )
+            : null,
       ),
     );
   }
 
-  void _showFullPhoto(Uint8List bytes) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            SizedBox(
-              width: MediaQuery.sizeOf(dialogContext).width * 0.9,
-              height: MediaQuery.sizeOf(dialogContext).height * 0.8,
-              child: ColoredBox(
-                color: AppColors.ink,
-                child: InteractiveViewer(
-                  minScale: 0.5,
-                  maxScale: 4,
-                  child: Image.memory(bytes, fit: BoxFit.contain),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: IconButton.filledTonal(
-                tooltip: 'Bezárás',
-                onPressed: () => Navigator.pop(dialogContext),
-                icon: const Icon(Icons.close),
-              ),
-            ),
-          ],
+  List<Widget> _buildActiveFilterChips(InventorySearchController controller) {
+    final p = context.palette;
+    final chips = <Widget>[];
+
+    void addChip(String label, VoidCallback onClear) {
+      chips.add(
+        Chip(
+          label: Text(label, style: TextStyle(fontSize: 12, color: p.ink)),
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: p.accentSoft,
+          side: BorderSide(color: p.accent.withValues(alpha: 0.35)),
+          deleteIcon: Icon(Icons.cancel, size: 16, color: p.accent),
+          deleteButtonTooltipMessage: '$label eltávolítása',
+          onDeleted: controller.isLoading ? null : onClear,
         ),
-      ),
-    );
+      );
+    }
+
+    if (controller.textFilter.trim().isNotEmpty) {
+      addChip('Keresés: ${controller.textFilter.trim()}', () {
+        _textController.clear();
+        controller.setTextFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    if (controller.selectedCategory != 'Minden') {
+      addChip('Kategória: ${controller.selectedCategory}', () {
+        controller.setCategory('Minden');
+      });
+    }
+    if (controller.selectedGender != 'Minden') {
+      addChip('Nem: ${controller.selectedGender}', () {
+        controller.setGender('Minden');
+      });
+    }
+    if (controller.selectedLocation != 'All locations') {
+      addChip('Üzlet: ${AppFormat.locationLabel(controller.selectedLocation)}', () {
+        controller.setLocation('All locations');
+      });
+    }
+    if (controller.sizeFilter.trim().isNotEmpty) {
+      addChip('Méret: ${controller.sizeFilter.trim()}', () {
+        _sizeController.clear();
+        controller.setSizeFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    if (controller.colorFilter.trim().isNotEmpty) {
+      addChip('Szín: ${controller.colorFilter.trim()}', () {
+        _colorController.clear();
+        controller.setColorFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    if (controller.patternFilter.trim().isNotEmpty) {
+      addChip('Minta: ${controller.patternFilter.trim()}', () {
+        _patternController.clear();
+        controller.setPatternFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    if (controller.nameFilter.trim().isNotEmpty) {
+      addChip('Név: ${controller.nameFilter.trim()}', () {
+        _nameController.clear();
+        controller.setNameFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    if (controller.brandFilter.trim().isNotEmpty) {
+      addChip('Márka: ${controller.brandFilter.trim()}', () {
+        _brandController.clear();
+        controller.setBrandFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    if (controller.conditionFilter.trim().isNotEmpty) {
+      addChip('Állapot: ${controller.conditionFilter.trim()}', () {
+        _conditionController.clear();
+        controller.setConditionFilter('');
+        controller.applyFiltersAndSearch();
+      });
+    }
+    return chips;
+  }
+
+  void _showFullPhoto(Uint8List bytes) {
+    showFullScreenImageDialog(context, bytes: bytes);
   }
 
   Widget _buildImageSection(InventorySearchController controller) {
@@ -554,25 +658,124 @@ class _InventorySearchViewState extends State<InventorySearchView> {
                   const SizedBox(height: 8),
                 ],
                 if (controller.hasImage) _buildImageSection(controller),
+                LayoutBuilder(
+                  builder: (context, barConstraints) {
+                    final quickSearchField = TextField(
+                      key: const ValueKey('inventory-quick-search'),
+                      controller: _textController,
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onQuickSearchChanged,
+                      onSubmitted: (_) => _submitQuickSearch(),
+                      decoration: InputDecoration(
+                        hintText: 'Keresés név vagy márka…',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        isDense: true,
+                        suffixIcon: _textController.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Keresés törlése',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: controller.isLoading
+                                    ? null
+                                    : _clearQuickSearch,
+                              )
+                            : null,
+                      ),
+                    );
+                    final sortField = DropdownButtonFormField<InventorySortOption>(
+                      key: ValueKey(
+                        'sort-${currentSort.name}-${controller.searchMode.name}-${controller.filterRevision}',
+                      ),
+                      initialValue: currentSort,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Rendezés',
+                        prefixIcon: Icon(Icons.sort, size: 20),
+                        isDense: true,
+                      ),
+                      items: sortOptions
+                          .map(
+                            (option) => DropdownMenuItem(
+                              value: option,
+                              child: Text(
+                                option.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: controller.isLoading
+                          ? null
+                          : (option) {
+                              if (option == null) return;
+                              controller.setSortOption(option);
+                            },
+                    );
+                    if (barConstraints.maxWidth >= 520) {
+                      return Row(
+                        children: [
+                          Expanded(flex: 3, child: quickSearchField),
+                          const SizedBox(width: 8),
+                          Expanded(flex: 2, child: sortField),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        quickSearchField,
+                        const SizedBox(height: 8),
+                        sortField,
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 4),
                 Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Szűrők',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: p.ink,
-                        ),
+                    Text(
+                      'Szűrők',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: p.ink,
                       ),
                     ),
+                    if (controller.activeFilterCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        key: const ValueKey('active-filter-badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.accentSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${controller.activeFilterCount}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: p.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
                     if (controller.hasActiveFilters)
                       TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
                         onPressed: controller.isLoading
                             ? null
                             : () => controller.resetFilters(),
                         child: const Text('Törlés'),
                       ),
                     TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
                       onPressed: () =>
                           setState(() => _filtersExpanded = !_filtersExpanded),
                       icon: Icon(
@@ -583,8 +786,16 @@ class _InventorySearchViewState extends State<InventorySearchView> {
                     ),
                   ],
                 ),
-                if (_filtersExpanded) ...[
+                if (controller.hasActiveFilters) ...[
                   const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _buildActiveFilterChips(controller),
+                  ),
+                ],
+                if (_filtersExpanded) ...[
+                  const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     key: ValueKey(
                       'cat-${controller.selectedCategory}-${controller.filterRevision}',
@@ -699,34 +910,10 @@ class _InventorySearchViewState extends State<InventorySearchView> {
                       label: 'Minta',
                       onChanged: controller.setPatternFilter,
                     ),
-                    DropdownButtonFormField<InventorySortOption>(
-                      key: ValueKey(
-                        'sort-${currentSort.name}-${controller.searchMode.name}-${controller.filterRevision}',
-                      ),
-                      initialValue: currentSort,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Rendezés',
-                        prefixIcon: Icon(Icons.sort, size: 20),
-                        isDense: true,
-                      ),
-                      items: sortOptions
-                          .map(
-                            (option) => DropdownMenuItem(
-                              value: option,
-                              child: Text(
-                                option.label,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: controller.isLoading
-                          ? null
-                          : (option) {
-                              if (option == null) return;
-                              controller.setSortOption(option);
-                            },
+                    _buildFilterTextField(
+                      textController: _conditionController,
+                      label: 'Állapot',
+                      onChanged: controller.setConditionFilter,
                     ),
                   ),
                   ExpansionTile(
@@ -734,29 +921,35 @@ class _InventorySearchViewState extends State<InventorySearchView> {
                     shape: const Border(),
                     collapsedShape: const Border(),
                     title: Text(
-                      'További szűrők: név, márka, állapot',
+                      'További szűrők: név, márka',
                       style: TextStyle(fontSize: 13, color: p.inkMuted),
                     ),
                     children: [
-                      _buildFilterTextField(
-                        textController: _nameController,
-                        label: 'Név',
-                        onChanged: controller.setNameFilter,
-                      ),
-                      const SizedBox(height: 8),
-                      _buildFilterTextField(
-                        textController: _brandController,
-                        label: 'Márka',
-                        onChanged: controller.setBrandFilter,
-                      ),
-                      const SizedBox(height: 8),
-                      _buildFilterTextField(
-                        textController: _conditionController,
-                        label: 'Állapot',
-                        onChanged: controller.setConditionFilter,
+                      _responsivePair(
+                        _buildFilterTextField(
+                          textController: _nameController,
+                          label: 'Név',
+                          onChanged: controller.setNameFilter,
+                        ),
+                        _buildFilterTextField(
+                          textController: _brandController,
+                          label: 'Márka',
+                          onChanged: controller.setBrandFilter,
+                        ),
                       ),
                       const SizedBox(height: 4),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      onPressed: controller.isLoading
+                          ? null
+                          : controller.applyFiltersAndSearch,
+                      icon: const Icon(Icons.search, size: 18),
+                      label: const Text('Szűrés alkalmazása'),
+                    ),
                   ),
                 ],
                 if (!controller.isLoading &&
@@ -930,7 +1123,7 @@ class _CardPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.ink.withValues(alpha: 0.78),
+        color: Colors.black.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(

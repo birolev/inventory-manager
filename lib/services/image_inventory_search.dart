@@ -178,38 +178,84 @@ class ImageInventorySearch {
     required List<num> embedding,
     required InventorySearchCriteria criteria,
     InventorySortOption sortOption = InventorySortOption.relevance,
+    @visibleForTesting
+    Future<List<dynamic>> Function(Map<String, dynamic> params)? invokeRpc,
   }) async {
     final saleStatus = criteria.effectiveSaleStatus;
-    final rows = await Supabase.instance.client.rpc(
-      'search_inventory_by_embedding',
-      params: {
-        'p_embedding': embedding,
-        'p_location': _optional(criteria.location),
-        'p_only_unsold': saleStatus == InventorySaleStatusFilter.available,
-        'p_limit': criteria.maxResults ?? 100,
-        'p_category': _optional(criteria.category),
-        'p_gender': _optional(criteria.gender),
-        'p_size': _optional(criteria.size),
-        'p_brand': _optional(criteria.brand),
-        'p_color': _optional(criteria.color),
-        'p_pattern': _optional(criteria.pattern),
-        'p_name': _optional(criteria.name),
-        'p_condition': _optional(criteria.condition),
-      },
-    );
-    var rawMatches = (rows as List)
-        .map((row) => Map<String, dynamic>.from(row as Map))
-        .toList();
+    final rpcCall =
+        invokeRpc ??
+        (Map<String, dynamic> params) async =>
+            (await Supabase.instance.client.rpc(
+                  'search_inventory_by_embedding',
+                  params: params,
+                ))
+                as List<dynamic>;
+
+    final explicitName = _optional(criteria.name);
+    final explicitBrand = _optional(criteria.brand);
+    final textQuery = _optional(criteria.text);
+
+    Map<String, dynamic> buildParams({String? name, String? brand}) => {
+      'p_embedding': embedding,
+      'p_location': _optional(criteria.location),
+      'p_only_unsold': saleStatus == InventorySaleStatusFilter.available,
+      'p_limit': criteria.maxResults ?? 100,
+      'p_category': _optional(criteria.category),
+      'p_gender': _optional(criteria.gender),
+      'p_size': _optional(criteria.size),
+      'p_brand': brand,
+      'p_color': _optional(criteria.color),
+      'p_pattern': _optional(criteria.pattern),
+      'p_name': name,
+      'p_condition': _optional(criteria.condition),
+    };
+
+    List<Map<String, dynamic>> rawMatches;
+    if (textQuery == null) {
+      final rows = await rpcCall(
+        buildParams(name: explicitName, brand: explicitBrand),
+      );
+      rawMatches = rows
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+    } else {
+      // Run server-side name and brand queries in parallel before p_limit so
+      // matching items outside the unfiltered top-K are not omitted.
+      final results = await Future.wait<List<dynamic>>([
+        rpcCall(buildParams(name: textQuery, brand: explicitBrand)),
+        rpcCall(buildParams(name: explicitName, brand: textQuery)),
+      ]);
+      final nameBranch = results[0]
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .where((item) {
+            if (explicitName == null) return true;
+            final name = item['name']?.toString().toLowerCase() ?? '';
+            return name.contains(explicitName.toLowerCase());
+          });
+      final brandBranch = results[1]
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .where((item) {
+            if (explicitBrand == null) return true;
+            final brand = item['brand']?.toString().toLowerCase() ?? '';
+            return brand.contains(explicitBrand.toLowerCase());
+          });
+      rawMatches = [...nameBranch, ...brandBranch];
+    }
+
     if (saleStatus == InventorySaleStatusFilter.sold) {
       rawMatches = rawMatches
           .where((item) => item['is_sold'] == true)
           .toList();
     }
-    final sortedMatches = InventorySearch.sortResults(
+    var sortedMatches = InventorySearch.sortResults(
       rawMatches,
       sortOption: sortOption,
       preferredCategory: criteria.category,
     );
+    if (criteria.maxResults != null &&
+        sortedMatches.length > criteria.maxResults!) {
+      sortedMatches = sortedMatches.take(criteria.maxResults!).toList();
+    }
     return ImageInventorySearchResult(
       aiCriteria: null,
       criteria: criteria,
@@ -245,6 +291,7 @@ class ImageInventorySearch {
       pattern: _preferred(criteria.pattern, aiCriteria['pattern']),
       name: criteria.name,
       condition: criteria.condition,
+      text: criteria.text,
       onlyUnsold: criteria.onlyUnsold,
       saleStatus: criteria.effectiveSaleStatus,
       sortColumn: sortOption.sortColumn,

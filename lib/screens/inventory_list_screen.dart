@@ -21,6 +21,7 @@ class InventoryListScreen extends StatefulWidget {
     this.onOpenAccount,
     this.refreshListenable,
     this.onSaleRecorded,
+    this.onUpdateItem,
   });
 
   final InventorySearchGateway searchGateway;
@@ -28,6 +29,8 @@ class InventoryListScreen extends StatefulWidget {
   final VoidCallback? onOpenAccount;
   final ValueListenable<int>? refreshListenable;
   final VoidCallback? onSaleRecorded;
+  final Future<void> Function(dynamic id, Map<String, dynamic> updates)?
+  onUpdateItem;
 
   @override
   State<InventoryListScreen> createState() => _InventoryListScreenState();
@@ -150,8 +153,11 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Fotós keresési hiba: $error'),
-            backgroundColor: AppColors.brick,
+            content: Text(
+              'Fotós keresési hiba: $error',
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
+            backgroundColor: context.palette.brick,
           ),
         );
       }
@@ -212,8 +218,11 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Vektorgenerálás sikertelen: $error'),
-            backgroundColor: AppColors.brick,
+            content: Text(
+              'Vektorgenerálás sikertelen: $error',
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
+            backgroundColor: context.palette.brick,
           ),
         );
       }
@@ -257,8 +266,11 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Nem sikerült ellenőrizni a duplikátumokat: $error'),
-            backgroundColor: AppColors.brick,
+            content: Text(
+              'Nem sikerült ellenőrizni a duplikátumokat: $error',
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
+            backgroundColor: context.palette.brick,
           ),
         );
       }
@@ -319,8 +331,11 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Nem sikerült kizárni a párt: $error'),
-            backgroundColor: AppColors.brick,
+            content: Text(
+              'Nem sikerült kizárni a párt: $error',
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
+            backgroundColor: context.palette.brick,
           ),
         );
       }
@@ -444,32 +459,48 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
     required String condition,
     required bool isSold,
   }) async {
-    await Supabase.instance.client
-        .from('inventory')
-        .update({
-          'name': name.trim(),
-          'brand': brand.trim(),
-          'price_est': price,
-          'size': size.trim(),
-          'category': category,
-          'secondary_categories': secondaryCategories
-              .where((c) => c != category)
-              .toSet()
-              .toList(),
-          'gender': gender,
-          'location': location,
-          'color': color.trim(),
-          'pattern': pattern.trim(),
-          'condition': condition.trim(),
-          'is_sold': isSold,
-        })
-        .eq('id', id);
+    final updates = <String, dynamic>{
+      'name': name.trim(),
+      'brand': brand.trim(),
+      'price_est': price,
+      'size': size.trim(),
+      'category': category,
+      'secondary_categories': secondaryCategories
+          .where((c) => c != category)
+          .toSet()
+          .toList(),
+      'gender': gender,
+      'location': location,
+      'color': color.trim(),
+      'pattern': pattern.trim(),
+      'condition': condition.trim(),
+      'is_sold': isSold,
+    };
 
-    if (mounted) Navigator.pop(context);
+    if (widget.onUpdateItem != null) {
+      await widget.onUpdateItem!(id, updates);
+    } else {
+      await Supabase.instance.client
+          .from('inventory')
+          .update(updates)
+          .eq('id', id);
+    }
+
     if (_showingDuplicates) {
       await _checkPossibleDuplicates();
     } else {
       await _searchController.applyFiltersAndSearch();
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Termék adatai mentve.',
+            style: TextStyle(color: Theme.of(context).colorScheme.onTertiary),
+          ),
+          backgroundColor: context.palette.olive,
+        ),
+      );
     }
   }
 
@@ -487,7 +518,10 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                style: FilledButton.styleFrom(backgroundColor: AppColors.brick),
+                style: FilledButton.styleFrom(
+                  backgroundColor: context.palette.brick,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                ),
                 child: const Text('Törlés'),
               ),
             ],
@@ -512,16 +546,25 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Termék törölve.'),
-            backgroundColor: AppColors.brick,
+          SnackBar(
+            content: Text(
+              'Termék törölve.',
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
+            backgroundColor: context.palette.brick,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Hiba: $e'), backgroundColor: AppColors.brick),
+          SnackBar(
+            content: Text(
+              'Hiba: $e',
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
+            backgroundColor: context.palette.brick,
+          ),
         );
       }
     }
@@ -534,424 +577,22 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
     return '${dt.year}.${two(dt.month)}.${two(dt.day)}. ${two(dt.hour)}:${two(dt.minute)}';
   }
 
-  Widget _metadataRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 118,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: context.palette.inkMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: TextStyle(fontSize: 12, color: context.palette.ink),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showEditSheet(Map<String, dynamic> item) {
-    final nameCtrl = TextEditingController(
-      text: item['name']?.toString() ?? '',
-    );
-    final brandCtrl = TextEditingController(
-      text: item['brand']?.toString() ?? '',
-    );
-    final priceCtrl = TextEditingController(
-      text: item['price_est']?.toString() ?? '',
-    );
-    final sizeCtrl = TextEditingController(
-      text: item['size']?.toString() ?? '',
-    );
-    final colorCtrl = TextEditingController(
-      text: item['color']?.toString() ?? '',
-    );
-    final patternCtrl = TextEditingController(
-      text: item['pattern']?.toString() ?? '',
-    );
-    final conditionCtrl = TextEditingController(
-      text: item['condition']?.toString() ?? '',
-    );
-
-    bool itemIsSold = item['is_sold'] == true;
-    final imageUrl = item['image_url'] as String?;
-
-    const editCategories = clothingCategories;
-
-    String selectedCat = editCategories.contains(item['category'])
-        ? item['category'].toString()
-        : defaultClothingCategory;
-    final secondaryCats =
-        (item['secondary_categories'] as List? ?? const [])
-            .map((e) => e.toString())
-            .where((c) => editCategories.contains(c) && c != selectedCat)
-            .toSet();
-    String selectedGender = genderOptions.contains(item['gender'])
-        ? item['gender'].toString()
-        : defaultClothingGender;
-    String selectedLocation = _locations.contains(item['location'])
-        ? item['location'].toString()
-        : _locations.first;
-
-    final uploaderName = item['uploaded_by_name']?.toString().trim() ?? '';
-    final uploaderEmail = item['uploaded_by_email']?.toString().trim() ?? '';
-    final uploaderDisplay = uploaderName.isNotEmpty
-        ? (uploaderEmail.isNotEmpty && uploaderEmail != uploaderName
-              ? '$uploaderName ($uploaderEmail)'
-              : uploaderName)
-        : (uploaderEmail.isNotEmpty ? uploaderEmail : 'Ismeretlen');
-
-    showSafeBottomSheet(
+    showSafeBottomSheet<void>(
       context: context,
-      child: StatefulBuilder(
-        builder: (context, setSheetState) {
-          final p = context.palette;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (imageUrl != null && imageUrl.isNotEmpty) ...[
-                GestureDetector(
-                  onTap: () => _showFullImage(imageUrl),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      height: 260,
-                      width: double.infinity,
-                      color: p.surfaceMuted,
-                      child: CachedRemoteImage(
-                        imageUrl,
-                        fit: BoxFit.contain,
-                        loadingBuilder: (context, child, progress) =>
-                            progress == null
-                            ? child
-                            : const Center(child: CircularProgressIndicator()),
-                        errorBuilder: (context, error, stackTrace) => Center(
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            size: 48,
-                            color: p.inkMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              Text(
-                'Termék szerkesztése',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 10),
-              Card(
-                color: itemIsSold ? p.brickSoft : p.oliveSoft,
-                child: SwitchListTile(
-                  title: Text(
-                    itemIsSold ? 'Eladva' : 'Elérhető készleten',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: itemIsSold ? p.brick : p.olive,
-                    ),
-                  ),
-                  activeThumbColor: p.brick,
-                  value: itemIsSold,
-                  onChanged: (bool val) {
-                    setSheetState(() => itemIsSold = val);
-                  },
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Név'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: brandCtrl,
-                decoration: const InputDecoration(labelText: 'Márka'),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: priceCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Ár',
-                        suffixText: 'Ft',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: sizeCtrl,
-                      decoration: const InputDecoration(labelText: 'Méret'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: selectedCat,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Kategória'),
-                items: editCategories
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setSheetState(() {
-                      selectedCat = val;
-                      secondaryCats.remove(val);
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: selectedGender,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Nem'),
-                      items: genderOptions
-                          .map(
-                            (gender) => DropdownMenuItem(
-                              value: gender,
-                              child: Text(gender),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setSheetState(() => selectedGender = value);
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: selectedLocation,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Üzlet'),
-                      items: _locations
-                          .map(
-                            (location) => DropdownMenuItem(
-                              value: location,
-                              child: Text(location),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setSheetState(() => selectedLocation = value);
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: colorCtrl,
-                      decoration: const InputDecoration(labelText: 'Szín'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: patternCtrl,
-                      decoration: const InputDecoration(labelText: 'Minta'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: conditionCtrl,
-                decoration: const InputDecoration(labelText: 'Állapot'),
-              ),
-              const SizedBox(height: 8),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                shape: const Border(),
-                collapsedShape: const Border(),
-                title: Text(
-                  'További részletek és metaadatok',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: p.inkMuted,
-                  ),
-                ),
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Másodlagos kategóriák',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: editCategories
-                        .where((category) => category != selectedCat)
-                        .map(
-                          (category) => FilterChip(
-                            label: Text(category),
-                            selected: secondaryCats.contains(category),
-                            onSelected: (selected) {
-                              setSheetState(() {
-                                if (selected) {
-                                  secondaryCats.add(category);
-                                } else {
-                                  secondaryCats.remove(category);
-                                }
-                              });
-                            },
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const Divider(height: 20),
-                  _metadataRow('Feltöltötte:', uploaderDisplay),
-                  _metadataRow(
-                    'Feltöltés ideje:',
-                    _formatMetadataDate(item['created_at']),
-                  ),
-                  _metadataRow(
-                    'Azonosító:',
-                    item['id']?.toString() ?? '-',
-                  ),
-                  const SizedBox(height: 6),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _deleteItem(item['id']),
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: AppColors.brick,
-                      ),
-                      label: const Text(
-                        'Törlés',
-                        style: TextStyle(color: AppColors.brick),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.brick),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        _updateItem(
-                          id: item['id'],
-                          name: nameCtrl.text,
-                          brand: brandCtrl.text,
-                          price: double.tryParse(priceCtrl.text) ?? 0.0,
-                          size: sizeCtrl.text,
-                          category: selectedCat,
-                          secondaryCategories: secondaryCats.toList(),
-                          gender: selectedGender,
-                          location: selectedLocation,
-                          color: colorCtrl.text,
-                          pattern: patternCtrl.text,
-                          condition: conditionCtrl.text,
-                          isSold: itemIsSold,
-                        );
-                      },
-                      icon: const Icon(Icons.save_outlined),
-                      label: const Text('Mentés'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.olive,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-            ],
-          );
-        },
+      child: _InventoryEditSheet(
+        item: item,
+        locations: _locations,
+        formatDate: _formatMetadataDate,
+        onShowFullImage: _showFullImage,
+        onDelete: () => _deleteItem(item['id']),
+        onSave: _updateItem,
       ),
     );
   }
 
   void _showFullImage(String imageUrl) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            SizedBox(
-              width: MediaQuery.sizeOf(dialogContext).width * 0.9,
-              height: MediaQuery.sizeOf(dialogContext).height * 0.8,
-              child: ColoredBox(
-                color: AppColors.ink,
-                child: InteractiveViewer(
-                  minScale: 0.5,
-                  maxScale: 4,
-                  child: CachedRemoteImage(
-                    imageUrl,
-                    fit: BoxFit.contain,
-                    cacheWidth: null,
-                    loadingBuilder: (context, child, progress) =>
-                        progress == null
-                        ? child
-                        : const Center(child: CircularProgressIndicator()),
-                    errorBuilder: (context, error, stackTrace) => const Center(
-                      child: Icon(
-                        Icons.broken_image_outlined,
-                        size: 48,
-                        color: Colors.white54,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: IconButton.filledTonal(
-                tooltip: 'Bezárás',
-                onPressed: () => Navigator.pop(dialogContext),
-                icon: const Icon(Icons.close),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    showFullScreenImageDialog(context, imageUrl: imageUrl);
   }
 
   Widget _buildDuplicatesBody() {
@@ -965,11 +606,11 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Text(
             'Az egyezések azonos márkát, árat, kategóriát, színcsaládot és hasonló leírást igényelnek.',
-            style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
+            style: TextStyle(fontSize: 12, color: context.palette.inkMuted),
           ),
         ),
         Padding(
@@ -1001,10 +642,13 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
           child: _isCheckingDuplicates
               ? const Center(child: CircularProgressIndicator())
               : _visibleDuplicatePairs.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     'Nem található valószínű duplikátum.',
-                    style: TextStyle(fontSize: 16, color: AppColors.inkMuted),
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: context.palette.inkMuted,
+                    ),
                   ),
                 )
               : ListView.separated(
@@ -1098,13 +742,6 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
                 width: double.infinity,
                 child: SegmentedButton<InventorySaleStatusFilter>(
                   showSelectedIcon: false,
-                  style: SegmentedButton.styleFrom(
-                    backgroundColor: p.surface,
-                    selectedBackgroundColor: p.accentSoft,
-                    selectedForegroundColor: p.accent,
-                    foregroundColor: p.inkMuted,
-                    side: BorderSide(color: p.border),
-                  ),
                   segments: const [
                     ButtonSegment(
                       value: InventorySaleStatusFilter.available,
@@ -1190,6 +827,515 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
               },
               onItemTap: _showEditSheet,
             ),
+    );
+  }
+}
+
+class _InventoryEditSheet extends StatefulWidget {
+  const _InventoryEditSheet({
+    required this.item,
+    required this.locations,
+    required this.formatDate,
+    required this.onShowFullImage,
+    required this.onDelete,
+    required this.onSave,
+  });
+
+  final Map<String, dynamic> item;
+  final List<String> locations;
+  final String Function(dynamic raw) formatDate;
+  final ValueChanged<String> onShowFullImage;
+  final Future<void> Function() onDelete;
+  final Future<void> Function({
+    required dynamic id,
+    required String name,
+    required String brand,
+    required double price,
+    required String size,
+    required String category,
+    required List<String> secondaryCategories,
+    required String gender,
+    required String location,
+    required String color,
+    required String pattern,
+    required String condition,
+    required bool isSold,
+  })
+  onSave;
+
+  @override
+  State<_InventoryEditSheet> createState() => _InventoryEditSheetState();
+}
+
+class _InventoryEditSheetState extends State<_InventoryEditSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _brandCtrl;
+  late final TextEditingController _priceCtrl;
+  late final TextEditingController _sizeCtrl;
+  late final TextEditingController _colorCtrl;
+  late final TextEditingController _patternCtrl;
+  late final TextEditingController _conditionCtrl;
+
+  late bool _itemIsSold;
+  late String _selectedCat;
+  late Set<String> _secondaryCats;
+  late String _selectedGender;
+  late String _selectedLocation;
+  bool _isSaving = false;
+  String? _saveError;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.item;
+    _nameCtrl = TextEditingController(text: item['name']?.toString() ?? '');
+    _brandCtrl = TextEditingController(text: item['brand']?.toString() ?? '');
+    _priceCtrl = TextEditingController(
+      text: item['price_est']?.toString() ?? '',
+    );
+    _sizeCtrl = TextEditingController(text: item['size']?.toString() ?? '');
+    _colorCtrl = TextEditingController(text: item['color']?.toString() ?? '');
+    _patternCtrl = TextEditingController(
+      text: item['pattern']?.toString() ?? '',
+    );
+    _conditionCtrl = TextEditingController(
+      text: item['condition']?.toString() ?? '',
+    );
+
+    _itemIsSold = item['is_sold'] == true;
+    _selectedCat = clothingCategories.contains(item['category'])
+        ? item['category'].toString()
+        : defaultClothingCategory;
+    _secondaryCats = (item['secondary_categories'] as List? ?? const [])
+        .map((e) => e.toString())
+        .where((c) => clothingCategories.contains(c) && c != _selectedCat)
+        .toSet();
+    _selectedGender = genderOptions.contains(item['gender'])
+        ? item['gender'].toString()
+        : defaultClothingGender;
+    _selectedLocation = widget.locations.contains(item['location'])
+        ? item['location'].toString()
+        : widget.locations.first;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _brandCtrl.dispose();
+    _priceCtrl.dispose();
+    _sizeCtrl.dispose();
+    _colorCtrl.dispose();
+    _patternCtrl.dispose();
+    _conditionCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSaving) return;
+    if (!_formKey.currentState!.validate()) return;
+    final parsedPrice = InventorySearch.parsePrice(_priceCtrl.text);
+    if (parsedPrice == null || parsedPrice < 0) return;
+
+    setState(() {
+      _isSaving = true;
+      _saveError = null;
+    });
+    try {
+      await widget.onSave(
+        id: widget.item['id'],
+        name: _nameCtrl.text,
+        brand: _brandCtrl.text,
+        price: parsedPrice,
+        size: _sizeCtrl.text,
+        category: _selectedCat,
+        secondaryCategories: _secondaryCats.toList(),
+        gender: _selectedGender,
+        location: _selectedLocation,
+        color: _colorCtrl.text,
+        pattern: _patternCtrl.text,
+        condition: _conditionCtrl.text,
+        isSold: _itemIsSold,
+      );
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _saveError = 'Mentés sikertelen: $error';
+      });
+    }
+  }
+
+  Widget _metadataRow(String label, String value) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 118,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: p.inkMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: TextStyle(fontSize: 12, color: p.ink),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final item = widget.item;
+    final imageUrl = item['image_url'] as String?;
+    final uploaderName = item['uploaded_by_name']?.toString().trim() ?? '';
+    final uploaderEmail = item['uploaded_by_email']?.toString().trim() ?? '';
+    final uploaderDisplay = uploaderName.isNotEmpty
+        ? (uploaderEmail.isNotEmpty && uploaderEmail != uploaderName
+              ? '$uploaderName ($uploaderEmail)'
+              : uploaderName)
+        : (uploaderEmail.isNotEmpty ? uploaderEmail : 'Ismeretlen');
+
+    return PopScope(
+      canPop: !_isSaving,
+      child: Form(
+        key: _formKey,
+        child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Termék szerkesztése',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Bezárás',
+                onPressed: _isSaving ? null : () => Navigator.pop(context),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (imageUrl != null && imageUrl.isNotEmpty) ...[
+            GestureDetector(
+              onTap: () => widget.onShowFullImage(imageUrl),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  height: 240,
+                  width: double.infinity,
+                  color: p.surfaceMuted,
+                  child: CachedRemoteImage(
+                    imageUrl,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, progress) =>
+                        progress == null
+                        ? child
+                        : const Center(child: CircularProgressIndicator()),
+                    errorBuilder: (context, error, stackTrace) => Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        size: 48,
+                        color: p.inkMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          Card(
+            color: _itemIsSold ? p.brickSoft : p.oliveSoft,
+            child: SwitchListTile(
+              title: Text(
+                _itemIsSold ? 'Eladva' : 'Elérhető készleten',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: _itemIsSold ? p.brick : p.olive,
+                ),
+              ),
+              activeThumbColor: p.brick,
+              value: _itemIsSold,
+              onChanged: _isSaving
+                  ? null
+                  : (bool val) => setState(() => _itemIsSold = val),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _nameCtrl,
+            enabled: !_isSaving,
+            decoration: const InputDecoration(labelText: 'Név'),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Add meg a termék nevét'
+                : null,
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _brandCtrl,
+            enabled: !_isSaving,
+            decoration: const InputDecoration(labelText: 'Márka'),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _priceCtrl,
+                  enabled: !_isSaving,
+                  decoration: const InputDecoration(
+                    labelText: 'Ár',
+                    suffixText: 'Ft',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    final parsed = InventorySearch.parsePrice(value);
+                    if (parsed == null || parsed < 0) {
+                      return 'Adj meg érvényes árat';
+                    }
+                    return null;
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextFormField(
+                  controller: _sizeCtrl,
+                  enabled: !_isSaving,
+                  decoration: const InputDecoration(labelText: 'Méret'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedCat,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Kategória'),
+            items: clothingCategories
+                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                .toList(),
+            onChanged: _isSaving
+                ? null
+                : (val) {
+                    if (val != null) {
+                      setState(() {
+                        _selectedCat = val;
+                        _secondaryCats.remove(val);
+                      });
+                    }
+                  },
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedGender,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Nem'),
+                  items: genderOptions
+                      .map(
+                        (gender) => DropdownMenuItem(
+                          value: gender,
+                          child: Text(gender),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _isSaving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _selectedGender = value);
+                          }
+                        },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedLocation,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Üzlet'),
+                  items: widget.locations
+                      .map(
+                        (location) => DropdownMenuItem(
+                          value: location,
+                          child: Text(location),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _isSaving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _selectedLocation = value);
+                          }
+                        },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _colorCtrl,
+                  enabled: !_isSaving,
+                  decoration: const InputDecoration(labelText: 'Szín'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextFormField(
+                  controller: _patternCtrl,
+                  enabled: !_isSaving,
+                  decoration: const InputDecoration(labelText: 'Minta'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _conditionCtrl,
+            enabled: !_isSaving,
+            decoration: const InputDecoration(labelText: 'Állapot'),
+          ),
+          const SizedBox(height: 8),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: Text(
+              'További részletek és metaadatok',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: p.inkMuted,
+              ),
+            ),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Másodlagos kategóriák',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: clothingCategories
+                    .where((category) => category != _selectedCat)
+                    .map(
+                      (category) => FilterChip(
+                        label: Text(category),
+                        selected: _secondaryCats.contains(category),
+                        onSelected: _isSaving
+                            ? null
+                            : (selected) {
+                                setState(() {
+                                  if (selected) {
+                                    _secondaryCats.add(category);
+                                  } else {
+                                    _secondaryCats.remove(category);
+                                  }
+                                });
+                              },
+                      ),
+                    )
+                    .toList(),
+              ),
+              const Divider(height: 20),
+              _metadataRow('Feltöltötte:', uploaderDisplay),
+              _metadataRow(
+                'Feltöltés ideje:',
+                widget.formatDate(item['created_at']),
+              ),
+              _metadataRow('Azonosító:', item['id']?.toString() ?? '-'),
+              const SizedBox(height: 6),
+            ],
+          ),
+          if (_saveError != null) ...[
+            const SizedBox(height: 8),
+            Material(
+              color: p.brickSoft,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Text(
+                  _saveError!,
+                  style: TextStyle(color: p.brick, fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isSaving ? null : widget.onDelete,
+                  icon: Icon(Icons.delete_outline, color: p.brick),
+                  label: Text('Törlés', style: TextStyle(color: p.brick)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: p.brick),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  onPressed: _isSaving ? null : _submit,
+                  icon: _isSaving
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            color: Theme.of(context).colorScheme.onTertiary,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(_isSaving ? 'Mentés…' : 'Mentés'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.olive,
+                    foregroundColor: Theme.of(context).colorScheme.onTertiary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+      ),
+      ),
     );
   }
 }
