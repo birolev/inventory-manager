@@ -157,13 +157,6 @@ class _TeamStatsScreenState extends State<TeamStatsScreen> {
                       const SizedBox(height: 14),
                       SegmentedButton<_TeamStatsSort>(
                         showSelectedIcon: false,
-                        style: SegmentedButton.styleFrom(
-                          backgroundColor: p.surface,
-                          selectedBackgroundColor: p.accentSoft,
-                          selectedForegroundColor: p.accent,
-                          foregroundColor: p.inkMuted,
-                          side: BorderSide(color: p.border),
-                        ),
                         segments: const [
                           ButtonSegment(
                             value: _TeamStatsSort.revenue,

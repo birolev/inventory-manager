@@ -96,6 +96,7 @@ class InventorySearchController extends ChangeNotifier {
   String _nameFilter = '';
   String _brandFilter = '';
   String _conditionFilter = '';
+  String _textFilter = '';
   late InventorySortOption _sortOption;
 
   List<Map<String, dynamic>> _results = const [];
@@ -131,6 +132,7 @@ class InventorySearchController extends ChangeNotifier {
   String get nameFilter => _nameFilter;
   String get brandFilter => _brandFilter;
   String get conditionFilter => _conditionFilter;
+  String get textFilter => _textFilter;
   InventorySortOption get sortOption => _sortOption;
 
   List<Map<String, dynamic>> get results => _results;
@@ -160,19 +162,26 @@ class InventorySearchController extends ChangeNotifier {
     ];
   }
 
-  bool get hasActiveFilters =>
-      _selectedCategory != 'Minden' ||
-      _selectedGender != 'Minden' ||
-      _selectedLocation != 'All locations' ||
-      _sizeFilter.trim().isNotEmpty ||
-      _colorFilter.trim().isNotEmpty ||
-      _patternFilter.trim().isNotEmpty ||
-      _nameFilter.trim().isNotEmpty ||
-      _brandFilter.trim().isNotEmpty ||
-      _conditionFilter.trim().isNotEmpty;
+  int get activeFilterCount {
+    var count = 0;
+    if (_textFilter.trim().isNotEmpty) count++;
+    if (_selectedCategory != 'Minden') count++;
+    if (_selectedGender != 'Minden') count++;
+    if (_selectedLocation != 'All locations') count++;
+    if (_sizeFilter.trim().isNotEmpty) count++;
+    if (_colorFilter.trim().isNotEmpty) count++;
+    if (_patternFilter.trim().isNotEmpty) count++;
+    if (_nameFilter.trim().isNotEmpty) count++;
+    if (_brandFilter.trim().isNotEmpty) count++;
+    if (_conditionFilter.trim().isNotEmpty) count++;
+    return count;
+  }
+
+  bool get hasActiveFilters => activeFilterCount > 0;
 
   String get activeFiltersSummary {
     return <String>[
+      if (_textFilter.trim().isNotEmpty) 'keresés: ${_textFilter.trim()}',
       _selectedCategory == 'Minden' ? 'minden kategória' : _selectedCategory,
       _selectedGender == 'Minden' ? 'minden nem' : _selectedGender,
       if (_sizeFilter.trim().isNotEmpty) 'méret: ${_sizeFilter.trim()}',
@@ -204,6 +213,7 @@ class InventorySearchController extends ChangeNotifier {
       pattern: _patternFilter,
       name: _nameFilter,
       condition: _conditionFilter,
+      text: _textFilter,
       onlyUnsold: _saleStatusFilter == InventorySaleStatusFilter.available,
       saleStatus: _saleStatusFilter,
       sortColumn: _sortOption.sortColumn,
@@ -238,6 +248,7 @@ class InventorySearchController extends ChangeNotifier {
     _nameFilter = '';
     _brandFilter = '';
     _conditionFilter = '';
+    _textFilter = '';
     if (resetSortToModeDefault) {
       _sortOption = _defaultSortOption();
     } else if (!availableSortOptions.contains(_sortOption)) {
@@ -265,6 +276,7 @@ class InventorySearchController extends ChangeNotifier {
     _patternFilter = criteria.pattern?.trim() ?? '';
     _nameFilter = criteria.name?.trim() ?? '';
     _conditionFilter = criteria.condition?.trim() ?? '';
+    _textFilter = criteria.text?.trim() ?? '';
     _filterRevision++;
   }
 
@@ -329,6 +341,7 @@ class InventorySearchController extends ChangeNotifier {
     _nameFilter = '';
     _brandFilter = '';
     _conditionFilter = '';
+    _textFilter = '';
     _usedFallback = false;
     _error = null;
     _filterRevision++;
@@ -431,6 +444,10 @@ class InventorySearchController extends ChangeNotifier {
 
   void setConditionFilter(String value) {
     _conditionFilter = value;
+  }
+
+  void setTextFilter(String value) {
+    _textFilter = value;
   }
 
   /// Runs image analysis (Gemini or embedding generation + vector search) for

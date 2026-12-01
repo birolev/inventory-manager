@@ -592,6 +592,15 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         labelStyle: TextStyle(color: p.ink, fontWeight: FontWeight.w500),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          backgroundColor: p.surface,
+          selectedBackgroundColor: p.accentSoft,
+          selectedForegroundColor: p.accent,
+          foregroundColor: p.inkMuted,
+          side: BorderSide(color: p.border),
+        ),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: p.surface,
         surfaceTintColor: Colors.transparent,

@@ -57,32 +57,34 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final pages = <Widget>[
-      SalesScreen(
-        onOpenAccount: _openAccount,
-        onSaleRecorded: _notifySaleRecorded,
-        onOpenSalesLog: () => _selectTab(3),
-      ),
-      InventoryListScreen(
-        onOpenAccount: _openAccount,
-        refreshListenable: _inventoryRevision,
-        onSaleRecorded: _notifySaleRecorded,
-      ),
-      InventoryScreen(
-        onOpenAccount: _openAccount,
-        onInventoryChanged: _notifyInventoryChanged,
-      ),
-      SalesDashboardScreen(
-        onOpenAccount: _openAccount,
-        refreshListenable: _salesRevision,
-        onInventoryChanged: _notifyInventoryChanged,
-      ),
-    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = constraints.maxWidth >= 760;
         final extendedRail = constraints.maxWidth >= 1100;
+        final appBarAccountAction = useRail ? null : _openAccount;
+
+        final pages = <Widget>[
+          SalesScreen(
+            onOpenAccount: appBarAccountAction,
+            onSaleRecorded: _notifySaleRecorded,
+            onOpenSalesLog: () => _selectTab(3),
+          ),
+          InventoryListScreen(
+            onOpenAccount: appBarAccountAction,
+            refreshListenable: _inventoryRevision,
+            onSaleRecorded: _notifySaleRecorded,
+          ),
+          InventoryScreen(
+            onOpenAccount: appBarAccountAction,
+            onInventoryChanged: _notifyInventoryChanged,
+          ),
+          SalesDashboardScreen(
+            onOpenAccount: appBarAccountAction,
+            refreshListenable: _salesRevision,
+            onInventoryChanged: _notifyInventoryChanged,
+          ),
+        ];
 
         if (useRail) {
           return Scaffold(

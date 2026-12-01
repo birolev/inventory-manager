@@ -2,27 +2,31 @@ import 'package:flutter/material.dart';
 
 Future<T?> showSafeBottomSheet<T>({
   required BuildContext context,
-  required Widget child, 
+  required Widget child,
 }) {
   return showModalBottomSheet<T>(
     context: context,
-    isScrollControlled: true, // Fixes the 50% height limit
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    constraints: BoxConstraints(
+      maxWidth: 640,
+      maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+    ),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (BuildContext context) {
-      return SafeArea( // Protects against the system navigation bar
+      return SafeArea(
+        top: false,
         child: Padding(
-          // Protects against the keyboard covering input fields
           padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom, 
-            left: 20, 
-            right: 20, 
-            top: 20
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+            left: 20,
+            right: 20,
+            top: 4,
           ),
-          child: SingleChildScrollView( // Protects against overflow crashes
-            child: child,
-          ),
+          child: SingleChildScrollView(child: child),
         ),
       );
     },

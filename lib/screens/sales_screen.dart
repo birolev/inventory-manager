@@ -438,7 +438,10 @@ class _SalesScreenState extends State<SalesScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.brick),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.palette.brick,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             child: Text(confirmLabel),
           ),
         ],
@@ -539,7 +542,14 @@ class _SalesScreenState extends State<SalesScreen> {
 
   void _onDiscountChanged(String value) {
     if (_syncingPrices) return;
-    final parsed = double.tryParse(value.replaceAll(',', '.'));
+    if (value.trim().isEmpty) {
+      _syncingPrices = true;
+      _finalPriceController.text = _formatEditableAmount(_listedTotal);
+      _syncingPrices = false;
+      setState(() {});
+      return;
+    }
+    final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
     if (parsed == null) return;
     final discount = parsed.clamp(0.0, 100.0).toDouble();
     _syncingPrices = true;
@@ -559,7 +569,14 @@ class _SalesScreenState extends State<SalesScreen> {
 
   void _onFinalPriceChanged(String value) {
     if (_syncingPrices) return;
-    final parsed = double.tryParse(value.replaceAll(',', '.'));
+    if (value.trim().isEmpty) {
+      _syncingPrices = true;
+      _discountController.text = '0';
+      _syncingPrices = false;
+      setState(() {});
+      return;
+    }
+    final parsed = InventorySearch.parsePrice(value);
     if (parsed == null) return;
     final amount = parsed.clamp(0.0, _listedTotal).toDouble();
     final discount = _listedTotal == 0
@@ -624,8 +641,7 @@ class _SalesScreenState extends State<SalesScreen> {
 
   List<Map<String, dynamic>> _buildSaleLines() {
     final total =
-        double.tryParse(_finalPriceController.text.replaceAll(',', '.')) ??
-        _listedTotal;
+        InventorySearch.parsePrice(_finalPriceController.text) ?? _listedTotal;
     final subtotal = _listedTotal;
     var allocated = 0.0;
 
@@ -665,8 +681,7 @@ class _SalesScreenState extends State<SalesScreen> {
     };
 
     final saleTotal =
-        double.tryParse(_finalPriceController.text.replaceAll(',', '.')) ??
-        _listedTotal;
+        InventorySearch.parsePrice(_finalPriceController.text) ?? _listedTotal;
     final recordedSummary = _LastSaleSummary(
       total: saleTotal,
       itemCount: _selectedItems.length,
@@ -704,10 +719,15 @@ class _SalesScreenState extends State<SalesScreen> {
 
   void _showMessage(String message, {bool isError = false}) {
     if (!mounted) return;
+    final p = context.palette;
+    final cs = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.brick : AppColors.olive,
+        content: Text(
+          message,
+          style: TextStyle(color: isError ? cs.onError : cs.onTertiary),
+        ),
+        backgroundColor: isError ? p.brick : p.olive,
       ),
     );
   }
@@ -820,26 +840,29 @@ class _SalesScreenState extends State<SalesScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickActionCard(
-                      icon: Icons.search,
-                      title: 'Keresés készletben',
-                      subtitle: 'Kategória vagy név alapján',
-                      onTap: _startManualSearch,
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _QuickActionCard(
+                        icon: Icons.search,
+                        title: 'Keresés készletben',
+                        subtitle: 'Kategória vagy név alapján',
+                        onTap: _startManualSearch,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _QuickActionCard(
-                      icon: Icons.add_circle_outline,
-                      title: 'Egyedi tétel',
-                      subtitle: 'Készleten kívüli termék',
-                      onTap: _addCustomItem,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickActionCard(
+                        icon: Icons.add_circle_outline,
+                        title: 'Egyedi tétel',
+                        subtitle: 'Készleten kívüli termék',
+                        onTap: _addCustomItem,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (_lastRecordedSale != null) ...[
                 const SizedBox(height: 14),
@@ -882,12 +905,16 @@ class _SalesScreenState extends State<SalesScreen> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        'Legutóbbi eladás',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: p.olive,
+                      Flexible(
+                        child: Text(
+                          'Legutóbbi eladás',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: p.olive,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -1043,7 +1070,7 @@ class _SalesScreenState extends State<SalesScreen> {
                       onPressed: _selectedItems.isEmpty ? null : _openCheckout,
                       style: FilledButton.styleFrom(
                         backgroundColor: p.olive,
-                        foregroundColor: Colors.white,
+                        foregroundColor: Theme.of(context).colorScheme.onTertiary,
                       ),
                       icon: const Icon(Icons.arrow_forward),
                       label: const Text('Tovább a véglegesítéshez'),
@@ -1062,7 +1089,7 @@ class _SalesScreenState extends State<SalesScreen> {
     return InventorySearchView(
       key: const ValueKey('sales-manual-search'),
       controller: _manualSearchController,
-      initiallyExpanded: true,
+      initiallyExpanded: false,
       emptyMessage: 'Nem található eladatlan termék.',
       isItemSelected: (item) =>
           _selectedItems.any((selected) => selected['id'] == item['id']),
@@ -1172,7 +1199,10 @@ class _SalesScreenState extends State<SalesScreen> {
             onPressed: photo.controller.isLoading || photo.selectedItem == null
                 ? null
                 : () => _advancePhoto(commitSelection: true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.olive),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.palette.olive,
+              foregroundColor: Theme.of(context).colorScheme.onTertiary,
+            ),
             icon: const Icon(Icons.check),
             label: Text(
               _currentPhotoIndex + 1 == _photos.length
@@ -1186,215 +1216,370 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Widget _buildCheckout() {
+    final p = context.palette;
+    final cs = Theme.of(context).colorScheme;
     final subtotal = _listedTotal;
     final finalTotal =
-        double.tryParse(_finalPriceController.text.replaceAll(',', '.')) ??
-        subtotal;
+        InventorySearch.parsePrice(_finalPriceController.text) ?? subtotal;
     final discount = subtotal == 0
         ? 0.0
         : ((subtotal - finalTotal) / subtotal * 100).clamp(0.0, 100.0);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    const quickDiscounts = [0, 10, 15, 20, 30];
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Eladott tételek (${_selectedItems.length})',
-                style: Theme.of(context).textTheme.titleMedium,
+    final submitButton = FilledButton.icon(
+      onPressed: _selectedItems.isEmpty || _isSaving ? null : _recordSale,
+      icon: _isSaving
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                color: cs.onTertiary,
+                strokeWidth: 2,
               ),
-              const SizedBox(height: 8),
-              if (_selectedItems.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Nincs kiválasztott tétel. Lépj vissza és válassz legalább egy terméket.',
-                        ),
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: _handleBackNavigation,
-                          icon: const Icon(Icons.arrow_back),
-                          label: const Text('Vissza a tételekhez'),
-                        ),
-                      ],
+            )
+          : const Icon(Icons.check_circle_outline),
+      label: Text(
+        _isSaving ? 'Eladás rögzítése…' : 'Eladás rögzítése',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      style: FilledButton.styleFrom(
+        padding: EdgeInsets.symmetric(
+          horizontal: keyboardOpen ? 12 : 18,
+          vertical: keyboardOpen ? 10 : 16,
+        ),
+        backgroundColor: p.olive,
+        foregroundColor: cs.onTertiary,
+      ),
+    );
+
+    return Column(
+      children: [
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Eladott tételek (${_selectedItems.length})',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                  ),
-                )
-              else
-                for (final item in _selectedItems) ...[
-                  _buildSaleItemTile(item),
-                  const SizedBox(height: 8),
-                ],
-              const SizedBox(height: 8),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Összegzés és kedvezmény',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 12),
-                      _summaryRow('Listaár összesen', subtotal),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _discountController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              onChanged: _onDiscountChanged,
-                              decoration: const InputDecoration(
-                                labelText: 'Kedvezmény',
-                                suffixText: '%',
+                    const SizedBox(height: 8),
+                    if (_selectedItems.isEmpty)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Nincs kiválasztott tétel. Lépj vissza és válassz legalább egy terméket.',
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _finalPriceController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              onChanged: _onFinalPriceChanged,
-                              decoration: const InputDecoration(
-                                labelText: 'Fizetendő ár',
-                                suffixText: 'Ft',
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _handleBackNavigation,
+                                icon: const Icon(Icons.arrow_back),
+                                label: const Text('Vissza a tételekhez'),
                               ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      _summaryRow('Kedvezmény összege', subtotal - finalTotal),
-                      _summaryRow('Kedvezmény aránya', discount, suffix: '%'),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Eladás részletei',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('checkout-location-$_location'),
-                        initialValue: _location,
-                        decoration: const InputDecoration(
-                          labelText: 'Üzlet',
-                          prefixIcon: Icon(Icons.storefront_outlined),
-                        ),
-                        items: _locations
-                            .map(
-                              (location) => DropdownMenuItem(
-                                value: location,
-                                child: Text(location),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (value) {
-                          if (value != null) setState(() => _location = value);
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('checkout-payment-$_paymentMethod'),
-                        initialValue: _paymentMethod,
-                        decoration: const InputDecoration(
-                          labelText: 'Fizetési mód',
-                          prefixIcon: Icon(Icons.payments_outlined),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'cash',
-                            child: Text('Készpénz'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'card',
-                            child: Text('Kártya'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'mixed',
-                            child: Text('Készpénz + kártya'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() => _paymentMethod = value);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.schedule_outlined),
-                        title: const Text('Eladás időpontja'),
-                        subtitle: Text(_formatDateTime(_soldAt)),
-                        trailing: const Icon(Icons.edit_calendar_outlined),
-                        onTap: _chooseSaleDateTime,
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _notesController,
-                        minLines: 2,
-                        maxLines: 4,
-                        decoration: const InputDecoration(
-                          labelText: 'Megjegyzés (opcionális)',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: _selectedItems.isEmpty || _isSaving
-                    ? null
-                    : _recordSale,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
                         ),
                       )
-                    : const Icon(Icons.check_circle_outline),
-                label: Text(
-                  _isSaving ? 'Eladás rögzítése…' : 'Eladás rögzítése',
-                ),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.all(16),
-                  backgroundColor: AppColors.olive,
+                    else
+                      for (final item in _selectedItems) ...[
+                        _buildSaleItemTile(item),
+                        const SizedBox(height: 8),
+                      ],
+                    const SizedBox(height: 8),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Összegzés és kedvezmény',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 10),
+                            _summaryRow('Listaár összesen', subtotal),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: quickDiscounts.map((pct) {
+                                final isSelected =
+                                    (discount - pct).abs() < 0.05;
+                                return ChoiceChip(
+                                  label: Text('$pct%'),
+                                  selected: isSelected,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: _isSaving
+                                      ? null
+                                      : (_) {
+                                          _discountController.text = '$pct';
+                                          _onDiscountChanged('$pct');
+                                        },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _discountController,
+                                    enabled: !_isSaving,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    onChanged: _onDiscountChanged,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Kedvezmény',
+                                      suffixText: '%',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _finalPriceController,
+                                    enabled: !_isSaving,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    onChanged: _onFinalPriceChanged,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Fizetendő ár',
+                                      suffixText: 'Ft',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            _summaryRow(
+                              'Kedvezmény összege',
+                              subtotal - finalTotal,
+                            ),
+                            _summaryRow(
+                              'Kedvezmény aránya',
+                              discount,
+                              suffix: '%',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Eladás részletei',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Üzlet',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            SegmentedButton<String>(
+                              showSelectedIcon: false,
+                              segments: _locations
+                                  .map(
+                                    (location) => ButtonSegment<String>(
+                                      value: location,
+                                      label: Text(
+                                        '${AppFormat.salesStoreLabel(location)} ($location)',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              selected: {_location},
+                              onSelectionChanged: _isSaving
+                                  ? null
+                                  : (selection) {
+                                      if (selection.isEmpty) return;
+                                      setState(
+                                        () => _location = selection.first,
+                                      );
+                                    },
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Fizetési mód',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            SegmentedButton<String>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment<String>(
+                                  value: 'cash',
+                                  label: Text('Készpénz'),
+                                ),
+                                ButtonSegment<String>(
+                                  value: 'card',
+                                  label: Text('Kártya'),
+                                ),
+                                ButtonSegment<String>(
+                                  value: 'mixed',
+                                  label: Text('Vegyes'),
+                                ),
+                              ],
+                              selected: {_paymentMethod},
+                              onSelectionChanged: _isSaving
+                                  ? null
+                                  : (selection) {
+                                      if (selection.isEmpty) return;
+                                      setState(
+                                        () => _paymentMethod = selection.first,
+                                      );
+                                    },
+                            ),
+                            const SizedBox(height: 8),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.schedule_outlined),
+                              title: const Text('Eladás időpontja'),
+                              subtitle: Text(_formatDateTime(_soldAt)),
+                              trailing: const Icon(
+                                Icons.edit_calendar_outlined,
+                              ),
+                              onTap: _isSaving ? null : _chooseSaleDateTime,
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _notesController,
+                              enabled: !_isSaving,
+                              minLines: 2,
+                              maxLines: 4,
+                              decoration: const InputDecoration(
+                                labelText: 'Megjegyzés (opcionális)',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                 ),
               ),
-              const SizedBox(height: 20),
-            ],
+            ),
           ),
         ),
-      ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.surface,
+            border: Border(top: BorderSide(color: p.border)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    keyboardOpen ? 8 : 12,
+                    16,
+                    keyboardOpen ? 8 : 12,
+                  ),
+                  child: keyboardOpen
+                      ? Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Fizetendő',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.inkMuted,
+                                    ),
+                                  ),
+                                  Text(
+                                    AppFormat.forint(finalTotal),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(child: submitButton),
+                          ],
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Fizetendő összesen',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: p.inkMuted,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  AppFormat.forint(finalTotal),
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        color: p.ink,
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            submitButton,
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1432,7 +1617,7 @@ class _SalesScreenState extends State<SalesScreen> {
         ),
         trailing: IconButton(
           tooltip: 'Eltávolítás',
-          onPressed: () => _removeItem(item),
+          onPressed: _isSaving ? null : () => _removeItem(item),
           icon: Icon(Icons.close, color: p.inkMuted),
         ),
       ),
@@ -1446,7 +1631,15 @@ class _SalesScreenState extends State<SalesScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(color: p.inkMuted)),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: p.inkMuted),
+            ),
+          ),
+          const SizedBox(width: 8),
           Text(
             '${AppFormat.amount(amount)}$suffix',
             style: const TextStyle(
